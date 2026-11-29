@@ -14,12 +14,10 @@ import java.awt.*;
 import java.awt.event.*;
 import java.awt.image.BufferedImage;
 import java.io.File;
-import java.nio.file.*;
 import java.util.*;
 import java.util.List;
 import javax.imageio.ImageIO;
 
-// Scheduling variable here is the sample algo code, just edit it since the algos are in diffent file and name.
 public class Group10Scheduler extends JFrame {
     static Color BG, INK, MUTED, DARK, ACCENT, LINE, PALE, PEACH, TERRACOTTA;
     static final Color PAPER = Color.WHITE, GREEN = Color.decode("#386F59"), RED = Color.decode("#A32332");
@@ -64,6 +62,44 @@ public class Group10Scheduler extends JFrame {
     static {
         theme(null);
     }
+
+        static class CpuSample {
+        final String name;
+        final int[][] rows;
+        CpuSample(String name, int[][] rows) {
+            this.name = name;
+            this.rows = rows;
+        }
+        boolean hasPriorities() {
+            return rows[0].length == 3;
+        }
+    }
+    static final CpuSample[] CPU_SAMPLES = {
+            new CpuSample("CPU-1", new int[][]{{4, 5}, {6, 4}, {0, 3}, {6, 2}, {5, 4}}),
+            new CpuSample("CPU-2", new int[][]{{0, 6}, {0, 8}, {0, 7}, {0, 3}}),
+            new CpuSample("CPU-3", new int[][]{{0, 10, 3}, {0, 1, 1}, {0, 2, 4}, {0, 1, 5}, {0, 5, 2}}),
+            new CpuSample("CPU-4", new int[][]{{2, 1}, {1, 5}, {4, 1}, {0, 6}, {2, 3}}),
+            new CpuSample("CPU-5", new int[][]{{3, 4}, {5, 9}, {8, 4}, {0, 7}, {12, 6}}),
+            new CpuSample("CPU-6", new int[][]{{0, 11, 2}, {5, 28, 0}, {12, 2, 3}, {2, 10, 1}, {9, 16, 4}}),
+            new CpuSample("CPU-7", new int[][]{{0, 5}, {0, 3}, {0, 1}, {0, 2}}),
+            new CpuSample("CPU-8", new int[][]{{0, 24}, {1, 3}, {2, 3}})
+    };
+    static class DiskSample {
+        final String name;
+        final int head, size;
+        final int[] requests;
+        DiskSample(String name, int head, int size, int[] requests) {
+            this.name = name;
+            this.head = head;
+            this.size = size;
+            this.requests = requests;
+        }
+    }
+    static final DiskSample[] DISK_SAMPLES = {
+            new DiskSample("DISK-1", 53, 200, new int[]{98, 183, 37, 122, 14, 124, 65, 67}),
+            new DiskSample("DISK-2", 50, 200, new int[]{82, 170, 43, 140, 24, 16, 190})
+    };
+
     static Color chartText(Color c) {
         double l = 0.2126 * linear(c.getRed()) + 0.7152 * linear(c.getGreen()) + 0.0722 * linear(c.getBlue());
         return l > 0.179 ? Color.BLACK : Color.WHITE;
@@ -473,6 +509,9 @@ public class Group10Scheduler extends JFrame {
         final DefaultTableModel inputs;
         final JTable inputTable;
         final JScrollPane resultScroll;
+        final Random sampleRandom = new Random();
+        CpuSample lastCpuSample;
+        DiskSample lastDiskSample;
         Module(Scheduling.Algorithm a) {
             this.a = a;
             root = shell(a.cpu ? "CPU SCHEDULING" : "DISK SCHEDULING");
@@ -496,7 +535,7 @@ public class Group10Scheduler extends JFrame {
             top.add(heading, BorderLayout.CENTER);
             top.add(back, BorderLayout.EAST);
             center.add(top, BorderLayout.NORTH);
-            JPanel input = card(a.cpu ? "01  Process inputs" : "01  Disk inputs", "1 - 100 entries • Maximum 100");
+            JPanel input = card(a.cpu ? "01  Process inputs" : "01  Disk inputs", "1-100 entries • Maximum 100");
             JPanel row = panel(new FlowLayout(FlowLayout.LEFT, 7, 0), PAPER);
             row.add(label(a.cpu ? "Processes" : "Requests", 13, true, INK));
             row.add(count);
@@ -636,33 +675,40 @@ public class Group10Scheduler extends JFrame {
         void sample() {
             if (inputTable.isEditing())
                 inputTable.getCellEditor().cancelCellEditing();
-            resize(10, false);
             if (a.cpu) {
-                int[] ar = {2, 3, 4, 6, 6, 9, 12, 13, 18, 26}, bu = {7, 3, 1, 5, 2, 4, 6, 2, 3, 4},
-                        pr = {4, 2, 1, 3, 2, 5, 1, 4, 2, 3};
-                for (int i = 0; i < 10; i++) {
-                    inputs.setValueAt(ar[i], i, 1);
-                    inputs.setValueAt(bu[i], i, 2);
+                List<CpuSample> available = new ArrayList<>();
+                for (CpuSample candidate : CPU_SAMPLES)
+                    if (a != Scheduling.Algorithm.PRIORITY || candidate.hasPriorities())
+                        available.add(candidate);
+                CpuSample previous = lastCpuSample;
+                if (available.size() > 1 && previous != null)
+                    available.remove(previous);
+                CpuSample selected = available.get(sampleRandom.nextInt(available.size()));
+                lastCpuSample = selected;
+                resize(selected.rows.length, false);
+                for (int i = 0; i < selected.rows.length; i++) {
+                    inputs.setValueAt(selected.rows[i][0], i, 1);
+                    inputs.setValueAt(selected.rows[i][1], i, 2);
                     if (a == Scheduling.Algorithm.PRIORITY)
-                        inputs.setValueAt(pr[i], i, 3);
+                        inputs.setValueAt(selected.rows[i][2], i, 3);
                 }
+                clearResults();
+                message(selected.name + " loaded (" + selected.rows.length + " processes).", GREEN);
             } else {
-                int[] q;
-                if (a == Scheduling.Algorithm.FCFS) {
-                    // Reyes' FCFS sample: a distinct 10-request dataset for the shared GUI.
-                    q = new int[]{33, 93, 53, 113, 63, 13, 143, 83, 123, 173};
-                    head.setText("73");
-                } else {
-                    q = new int[]{98, 183, 37, 122, 14, 124, 65, 67, 190, 45};
-                    head.setText("53");
-                }
-                size.setText("200");
+                List<DiskSample> available = new ArrayList<>(Arrays.asList(DISK_SAMPLES));
+                if (available.size() > 1 && lastDiskSample != null)
+                    available.remove(lastDiskSample);
+                DiskSample selected = available.get(sampleRandom.nextInt(available.size()));
+                lastDiskSample = selected;
+                resize(selected.requests.length, false);
+                head.setText(String.valueOf(selected.head));
+                size.setText(String.valueOf(selected.size));
                 direction.setSelectedIndex(0);
-                for (int i = 0; i < 10; i++)
-                    inputs.setValueAt(q[i], i, 1);
+                for (int i = 0; i < selected.requests.length; i++)
+                    inputs.setValueAt(selected.requests[i], i, 1);
+                clearResults();
+                message(selected.name + " loaded (" + selected.requests.length + " requests).", GREEN);
             }
-            clearResults();
-            message("Demonstration sample loaded (10 entries). Edit as needed.", GREEN);
         }
         void clearResults() {
             results.removeAll();
@@ -883,7 +929,7 @@ public class Group10Scheduler extends JFrame {
             Graphics2D g = (Graphics2D) gr.create();
             quality(g);
             g.setFont(font(12, true));
-            int lastLabel = -100;
+            int lastLabelRight = Integer.MIN_VALUE;
             for (Scheduling.Segment s : r.segments) {
                 int l = x(s.start), w = Math.max(0, x(s.end) - l);
                 String name = s.process < 0 ? "IDLE" : r.processes.get(s.process).pid;
@@ -897,9 +943,11 @@ public class Group10Scheduler extends JFrame {
                 g.setColor(INK);
                 g.drawLine(l, 72, l, 80);
                 String st = "" + s.start;
-                if (l - lastLabel > g.getFontMetrics().stringWidth(st) + 12) {
-                    g.drawString(st, l - g.getFontMetrics().stringWidth(st) / 2, 96);
-                    lastLabel = l;
+                int labelWidth = g.getFontMetrics().stringWidth(st);
+                int labelLeft = l - labelWidth / 2;
+                if (labelLeft >= lastLabelRight + 3) {
+                    g.drawString(st, labelLeft, 96);
+                    lastLabelRight = labelLeft + labelWidth;
                 }
             }
             int end = x(r.elapsed);
