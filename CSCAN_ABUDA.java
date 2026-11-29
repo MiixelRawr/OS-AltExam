@@ -1,7 +1,7 @@
 /**
  * ICS26012 - Operating Systems
  * Module: Disk Scheduling - Circular SCAN (C-SCAN)
- * Author: [Your Name Here]
+ * Author: ABUDA, MICAH ISABELLE F.
  */
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -146,8 +146,6 @@ public class CSCAN_ABUDA implements DiskScheduler_ABUDA {
         double averageSeek = (double) totalMovement / requests.size();
         return new DiskScheduleResult_ABUDA(seekSequence, stepMovements, totalMovement, averageSeek);
     }
-
-    // Quick standalone verification against the lecture sample dataset
     public static void main(String[] args) {
         CSCAN_ABUDA cscan = new CSCAN_ABUDA();
         List<Integer> sampleQueue = Arrays.asList(98, 183, 37, 122, 14, 124, 65, 67);

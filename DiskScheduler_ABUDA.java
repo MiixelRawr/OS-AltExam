@@ -1,3 +1,9 @@
+/**
+ * ICS26012 - Operating Systems
+ * Module: C-SCAN Disk Scheduling GUI (Classic OS Simulator Style + Path Graph)
+ * Author: ABUDA, MICAH ISABELLE F.
+ */
+
 // DiskScheduler.java
 import java.util.List;
 
