@@ -1,5 +1,7 @@
 import javax.swing.*;
 import javax.swing.border.*;
+import javax.swing.event.DocumentEvent;
+import javax.swing.event.DocumentListener;
 import javax.swing.table.*;
 import javax.swing.plaf.basic.BasicScrollBarUI;
 import javax.swing.plaf.basic.BasicSplitPaneUI;
@@ -507,8 +509,13 @@ public class Group10Scheduler extends JFrame {
         final Random sampleRandom = new Random();
         CpuSample lastCpuSample;
         DiskSample lastDiskSample;
+        boolean sampleLoaded, loadingSample;
         Module(Scheduling.Algorithm a) {
             this.a = a;
+            trackManualChanges(count);
+            trackManualChanges(head);
+            trackManualChanges(size);
+            direction.addActionListener(e -> manualInputChanged());
             root = shell(a.cpu ? "CPU SCHEDULING" : "DISK SCHEDULING");
             JPanel center = panel(new BorderLayout(0, 14), BG);
             center.setBorder(new EmptyBorder(16, 24, 20, 24));
@@ -528,7 +535,8 @@ public class Group10Scheduler extends JFrame {
             top.add(heading, BorderLayout.CENTER);
             top.add(back, BorderLayout.EAST);
             center.add(top, BorderLayout.NORTH);
-            JPanel input = card(a.cpu ? "01  Process inputs" : "01  Disk inputs", "Minimum 3 entries • Maximum 100");
+            JPanel input = card(a.cpu ? "01  Process inputs" : "01  Disk inputs",
+                    "Manual minimum 10 • Samples may be smaller • Maximum 100");
             JPanel row = panel(new FlowLayout(FlowLayout.LEFT, 7, 0), PAPER);
             row.add(label(a.cpu ? "Processes" : "Requests", 13, true, INK));
             row.add(count);
@@ -563,6 +571,9 @@ public class Group10Scheduler extends JFrame {
                     return a.cpu || c == 1;
                 }
             };
+            inputs.addTableModelListener(e -> {
+                manualInputChanged();
+            });
             inputTable = table(inputs);
             inputTable.setAutoResizeMode(JTable.AUTO_RESIZE_ALL_COLUMNS);
             add(input, tableScroll(inputTable, a.cpu ? 10 : 8));
@@ -613,7 +624,7 @@ public class Group10Scheduler extends JFrame {
             set.addActionListener(e -> {
                 try {
                     stopEdit();
-                    resize(number(count.getText(), "Number of entries", 3, 100), true);
+                    resize(number(count.getText(), "Number of entries", sampleLoaded ? 3 : 10, 100), true);
                     clearResults();
                     message("Rows updated. Enter values and run.", MUTED);
                 } catch (IllegalArgumentException ex) {
@@ -636,6 +647,23 @@ public class Group10Scheduler extends JFrame {
             resize(10, false);
             clearResults();
         }
+        void trackManualChanges(JTextField field) {
+            field.getDocument().addDocumentListener(new DocumentListener() {
+                public void insertUpdate(DocumentEvent e) {
+                    manualInputChanged();
+                }
+                public void removeUpdate(DocumentEvent e) {
+                    manualInputChanged();
+                }
+                public void changedUpdate(DocumentEvent e) {
+                    manualInputChanged();
+                }
+            });
+        }
+        void manualInputChanged() {
+            if (!loadingSample)
+                sampleLoaded = false;
+        }
         void stopEdit() {
             if (inputTable.isEditing() && !inputTable.getCellEditor().stopCellEditing())
                 throw new IllegalArgumentException("Finish editing the selected cell.");
@@ -653,7 +681,8 @@ public class Group10Scheduler extends JFrame {
                                 : new Object[]{"P" + i, "", ""})
                         : new Object[]{i, ""});
             }
-            count.setText("" + n);
+            if (!count.getText().equals("" + n))
+                count.setText("" + n);
         }
         void message(String s, Color color) {
             status.setText("<html><body style='width:245px'>" + s.replace("&", "&amp;").replace("<", "&lt;")
@@ -668,39 +697,46 @@ public class Group10Scheduler extends JFrame {
         void sample() {
             if (inputTable.isEditing())
                 inputTable.getCellEditor().cancelCellEditing();
-            if (a.cpu) {
-                List<CpuSample> available = new ArrayList<>();
-                for (CpuSample candidate : CPU_SAMPLES)
-                    if (a != Scheduling.Algorithm.PRIORITY || candidate.hasPriorities())
-                        available.add(candidate);
-                CpuSample previous = lastCpuSample;
-                if (available.size() > 1 && previous != null)
-                    available.remove(previous);
-                CpuSample selected = available.get(sampleRandom.nextInt(available.size()));
-                lastCpuSample = selected;
-                resize(selected.rows.length, false);
-                for (int i = 0; i < selected.rows.length; i++) {
-                    inputs.setValueAt(selected.rows[i][0], i, 1);
-                    inputs.setValueAt(selected.rows[i][1], i, 2);
-                    if (a == Scheduling.Algorithm.PRIORITY)
-                        inputs.setValueAt(selected.rows[i][2], i, 3);
+            sampleLoaded = false;
+            loadingSample = true;
+            try {
+                if (a.cpu) {
+                    List<CpuSample> available = new ArrayList<>();
+                    for (CpuSample candidate : CPU_SAMPLES)
+                        if (a != Scheduling.Algorithm.PRIORITY || candidate.hasPriorities())
+                            available.add(candidate);
+                    CpuSample previous = lastCpuSample;
+                    if (available.size() > 1 && previous != null)
+                        available.remove(previous);
+                    CpuSample selected = available.get(sampleRandom.nextInt(available.size()));
+                    lastCpuSample = selected;
+                    resize(selected.rows.length, false);
+                    for (int i = 0; i < selected.rows.length; i++) {
+                        inputs.setValueAt(selected.rows[i][0], i, 1);
+                        inputs.setValueAt(selected.rows[i][1], i, 2);
+                        if (a == Scheduling.Algorithm.PRIORITY)
+                            inputs.setValueAt(selected.rows[i][2], i, 3);
+                    }
+                    clearResults();
+                    message(selected.name + " loaded (" + selected.rows.length + " processes).", GREEN);
+                } else {
+                    List<DiskSample> available = new ArrayList<>(Arrays.asList(DISK_SAMPLES));
+                    if (available.size() > 1 && lastDiskSample != null)
+                        available.remove(lastDiskSample);
+                    DiskSample selected = available.get(sampleRandom.nextInt(available.size()));
+                    lastDiskSample = selected;
+                    resize(selected.requests.length, false);
+                    head.setText(String.valueOf(selected.head));
+                    size.setText(String.valueOf(selected.size));
+                    direction.setSelectedIndex(0);
+                    for (int i = 0; i < selected.requests.length; i++)
+                        inputs.setValueAt(selected.requests[i], i, 1);
+                    clearResults();
+                    message(selected.name + " loaded (" + selected.requests.length + " requests).", GREEN);
                 }
-                clearResults();
-                message(selected.name + " loaded (" + selected.rows.length + " processes).", GREEN);
-            } else {
-                List<DiskSample> available = new ArrayList<>(Arrays.asList(DISK_SAMPLES));
-                if (available.size() > 1 && lastDiskSample != null)
-                    available.remove(lastDiskSample);
-                DiskSample selected = available.get(sampleRandom.nextInt(available.size()));
-                lastDiskSample = selected;
-                resize(selected.requests.length, false);
-                head.setText(String.valueOf(selected.head));
-                size.setText(String.valueOf(selected.size));
-                direction.setSelectedIndex(0);
-                for (int i = 0; i < selected.requests.length; i++)
-                    inputs.setValueAt(selected.requests[i], i, 1);
-                clearResults();
-                message(selected.name + " loaded (" + selected.requests.length + " requests).", GREEN);
+                sampleLoaded = true;
+            } finally {
+                loadingSample = false;
             }
         }
         void clearResults() {
@@ -724,7 +760,7 @@ public class Group10Scheduler extends JFrame {
         void run() {
             try {
                 stopEdit();
-                int n = number(count.getText(), "Number of entries", 3, 100);
+                int n = number(count.getText(), "Number of entries", sampleLoaded ? 3 : 10, 100);
                 if (n != inputs.getRowCount())
                     throw new IllegalArgumentException("Click Set rows to apply the entry count first.");
                 if (a.cpu) {
